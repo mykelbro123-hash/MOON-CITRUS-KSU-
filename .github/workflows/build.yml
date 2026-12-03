@@ -33,16 +33,23 @@ jobs:
           export KBUILD_BUILD_USER="mykelbro"
           export KBUILD_BUILD_HOST="MOON-KSU"
 
+          echo "=== Daftar defconfig yang tersedia ==="
+          find arch/arm64/configs -type f
+
           if [ -f arch/arm64/configs/vendor/citrus-perf_defconfig ]; then
             DEFCONFIG="vendor/citrus-perf_defconfig"
           elif [ -f arch/arm64/configs/citrus_defconfig ]; then
             DEFCONFIG="citrus_defconfig"
+          elif [ -f arch/arm64/configs/vendor/bengal-perf_defconfig ]; then
+            DEFCONFIG="vendor/bengal-perf_defconfig"
+          elif [ -f arch/arm64/configs/bengal-perf_defconfig ]; then
+            DEFCONFIG="bengal-perf_defconfig"
           else
-            DEFCONFIG=$(cd arch/arm64/configs && find . -name "*citrus*defconfig" | sed 's|^\./||' | head -n 1)
+            DEFCONFIG=$(cd arch/arm64/configs && find . -type f -name "*defconfig" | grep -E "citrus|bengal" | sed 's|^\./||' | head -n 1)
           fi
-          echo "Using defconfig: $DEFCONFIG"
+          echo "=== Menggunakan defconfig: $DEFCONFIG ==="
 
-          make O=out ARCH=arm64 $DEFCONFIG
+          make O=out ARCH=arm64 "$DEFCONFIG"
           scripts/config --file out/.config -e CONFIG_KSU
           make O=out ARCH=arm64 olddefconfig
 
