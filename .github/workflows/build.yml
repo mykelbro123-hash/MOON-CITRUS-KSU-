@@ -1,0 +1,74 @@
+name: Build MOON-CITRUS-KSU
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 python-is-python3 wget zip zstd
+
+      - name: Download Proton Clang
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh repo clone kdrag0n/proton-clang clang -- --depth=1
+
+      - name: Configure & Compile Kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER="mykelbro"
+          export KBUILD_BUILD_HOST="MOON-KSU"
+
+          if [ -f arch/arm64/configs/vendor/citrus-perf_defconfig ]; then
+            DEFCONFIG="vendor/citrus-perf_defconfig"
+          elif [ -f arch/arm64/configs/citrus_defconfig ]; then
+            DEFCONFIG="citrus_defconfig"
+          else
+            DEFCONFIG=$(cd arch/arm64/configs && find . -name "*citrus*defconfig" | sed 's|^\./||' | head -n 1)
+          fi
+          echo "Using defconfig: $DEFCONFIG"
+
+          make O=out ARCH=arm64 $DEFCONFIG
+          scripts/config --file out/.config -e CONFIG_KSU
+          make O=out ARCH=arm64 olddefconfig
+
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            KCFLAGS="-Wno-error"
+
+      - name: Pack AnyKernel3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh repo clone osm0sis/AnyKernel3 AnyKernel3 -- --depth=1
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ || cp out/arch/arm64/boot/Image AnyKernel3/
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ || true
+          cd AnyKernel3 && zip -r9 ../MOON-CITRUS-KSU.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: MOON-CITRUS-KSU
+          path: MOON-CITRUS-KSU.zip
